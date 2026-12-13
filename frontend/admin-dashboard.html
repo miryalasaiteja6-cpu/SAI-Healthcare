@@ -1,0 +1,210 @@
+<!doctype html>
+<html class="page-admin-dashboard" lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f6fb">
+    <title>Sai Healthcare | Admin Dashboard</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="api.js"></script>
+</head>
+<body>
+    <header class="admin-topbar">
+        <a class="admin-brand" href="index.html"><span class="admin-brand-mark" aria-hidden="true">+</span> Sai Healthcare</a>
+        <div class="admin-topbar-actions">
+            <span class="admin-user-label">M SAITEJA · ADMIN</span>
+            <button id="adminLogout" class="admin-secondary-button" type="button">Sign out</button>
+        </div>
+    </header>
+    <main class="admin-dashboard">
+        <div class="admin-page-heading">
+            <div>
+                <p class="admin-eyebrow">ADMINISTRATION</p>
+                <h1>Operations dashboard</h1>
+                <p>Manage account access and appointment status. Clinical notes are not available in this view.</p>
+            </div>
+            <button id="refreshDashboard" class="admin-secondary-button" type="button">Refresh</button>
+        </div>
+        <p id="dashboardStatus" class="admin-dashboard-status" role="status" aria-live="polite"></p>
+        <section class="admin-summary-grid" aria-label="Portal summary">
+            <article class="admin-summary-card">
+                <span>Patient accounts</span>
+                <strong id="patientCount">—</strong>
+            </article>
+            <article class="admin-summary-card">
+                <span>Doctor accounts</span>
+                <strong id="doctorCount">—</strong>
+            </article>
+            <article class="admin-summary-card">
+                <span>Appointments</span>
+                <strong id="appointmentCount">—</strong>
+            </article>
+        </section>
+        <section class="admin-section">
+            <div class="admin-section-heading">
+                <div>
+                    <h2>Accounts</h2>
+                    <p>Activate or suspend patient and doctor sign-in.</p>
+                </div>
+            </div>
+            <div class="admin-table-wrap">
+                <table class="admin-table">
+                    <thead><tr><th>Role</th><th>Name</th><th>Account ID</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody id="accountRows"></tbody>
+                </table>
+            </div>
+        </section>
+        <section class="admin-section">
+            <div class="admin-section-heading">
+                <div>
+                    <h2>Appointments</h2>
+                    <p>Cancel requested or scheduled appointments when needed.</p>
+                </div>
+            </div>
+            <div class="admin-table-wrap">
+                <table class="admin-table">
+                    <thead><tr><th>Patient</th><th>Doctor</th><th>Date</th><th>Time</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody id="appointmentRows"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script>
+        const token = sessionStorage.getItem('saiAdminToken');
+        const dashboardStatus = document.getElementById('dashboardStatus');
+
+        if (!token) {
+            window.location.replace('admin-login.html');
+        }
+
+        async function adminRequest(path, options = {}) {
+            const response = await fetch(`${API.baseUrl}${path}`, {
+                ...options,
+                headers: {
+                    ...(options.headers || {}),
+                    'Authorization': `Bearer ${token}`,
+                    ...(options.body ? { 'Content-Type': 'application/json' } : {})
+                }
+            });
+            const result = await response.json();
+            if (response.status === 401) {
+                sessionStorage.removeItem('saiAdminToken');
+                window.location.replace('admin-login.html');
+                throw new Error('Your admin session has expired. Sign in again.');
+            }
+            if (!response.ok) throw new Error(result.message || 'The admin request failed.');
+            return result;
+        }
+
+        function addCell(row, value) {
+            const cell = document.createElement('td');
+            cell.textContent = value == null || value === '' ? '—' : String(value);
+            row.appendChild(cell);
+            return cell;
+        }
+
+        function addActionButton(cell, text, callback, danger = false) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = danger ? 'admin-action-button danger' : 'admin-action-button';
+            button.textContent = text;
+            button.addEventListener('click', callback);
+            cell.appendChild(button);
+        }
+
+        async function loadDashboard() {
+            dashboardStatus.textContent = 'Loading portal operations...';
+            try {
+                const data = await adminRequest('/admin/overview');
+                const accounts = [
+                    ...data.patients.map(account => ({ ...account, role: 'patient' })),
+                    ...data.doctors.map(account => ({ ...account, role: 'doctor' }))
+                ];
+                document.getElementById('patientCount').textContent = data.patients.length;
+                document.getElementById('doctorCount').textContent = data.doctors.length;
+                document.getElementById('appointmentCount').textContent = data.appointments.length;
+
+                const accountRows = document.getElementById('accountRows');
+                accountRows.replaceChildren();
+                for (const account of accounts) {
+                    const row = document.createElement('tr');
+                    addCell(row, account.role);
+                    addCell(row, account.name);
+                    addCell(row, account.id);
+                    addCell(row, account.account_status);
+                    const actionCell = document.createElement('td');
+                    const nextStatus = account.account_status === 'active' ? 'inactive' : 'active';
+                    addActionButton(actionCell, nextStatus === 'active' ? 'Activate' : 'Suspend', async () => {
+                        await changeAccountStatus(account.role, account.id, nextStatus);
+                    }, nextStatus === 'inactive');
+                    row.appendChild(actionCell);
+                    accountRows.appendChild(row);
+                }
+
+                const appointmentRows = document.getElementById('appointmentRows');
+                appointmentRows.replaceChildren();
+                for (const appointment of data.appointments) {
+                    const row = document.createElement('tr');
+                    addCell(row, appointment.patient_name);
+                    addCell(row, appointment.doctor_name);
+                    addCell(row, appointment.appointment_date);
+                    addCell(row, appointment.appointment_time);
+                    addCell(row, appointment.status);
+                    const actionCell = document.createElement('td');
+                    if (['requested', 'scheduled'].includes((appointment.status || '').toLowerCase())) {
+                        addActionButton(actionCell, 'Cancel', async () => {
+                            await cancelAppointment(appointment.id);
+                        }, true);
+                    } else {
+                        actionCell.textContent = '—';
+                    }
+                    row.appendChild(actionCell);
+                    appointmentRows.appendChild(row);
+                }
+                dashboardStatus.textContent = 'Dashboard is up to date.';
+            } catch (error) {
+                dashboardStatus.textContent = error.message || 'Cannot connect to the Python backend.';
+            }
+        }
+
+        async function changeAccountStatus(role, accountId, accountStatus) {
+            dashboardStatus.textContent = 'Updating account status...';
+            try {
+                await adminRequest('/admin/account-status', {
+                    method: 'POST',
+                    body: JSON.stringify({ role, account_id: accountId, status: accountStatus })
+                });
+                await loadDashboard();
+            } catch (error) {
+                dashboardStatus.textContent = error.message || 'Could not update account status.';
+            }
+        }
+
+        async function cancelAppointment(appointmentId) {
+            dashboardStatus.textContent = 'Cancelling appointment...';
+            try {
+                await adminRequest('/admin/appointments/cancel', {
+                    method: 'POST',
+                    body: JSON.stringify({ appointment_id: appointmentId })
+                });
+                await loadDashboard();
+            } catch (error) {
+                dashboardStatus.textContent = error.message || 'Could not cancel appointment.';
+            }
+        }
+
+        document.getElementById('refreshDashboard').addEventListener('click', loadDashboard);
+        document.getElementById('adminLogout').addEventListener('click', async () => {
+            try {
+                await adminRequest('/admin/logout', { method: 'POST' });
+            } catch (error) {
+                dashboardStatus.textContent = error.message || 'Could not sign out cleanly.';
+            }
+            sessionStorage.removeItem('saiAdminToken');
+            window.location.href = 'admin-login.html';
+        });
+
+        if (token) loadDashboard();
+    </script>
+</body>
+</html>

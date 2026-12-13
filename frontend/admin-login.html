@@ -1,0 +1,88 @@
+<!doctype html>
+<html class="page-login page-admin-login" lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#070e19">
+    <title>Sai Healthcare | Admin Sign In</title>
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="styles.css">
+    <script src="api.js"></script>
+</head>
+<body>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark mode">
+        <span class="theme-toggle-label">Dark mode</span>
+    </button>
+    <main class="auth-shell">
+        <section class="welcome-panel" aria-label="Sai Healthcare administration">
+            <div class="brand"><span class="brand-mark" aria-hidden="true">+</span> <span class="brand-text">Sai Healthcare</span></div>
+            <div class="welcome-copy">
+                <p class="eyebrow">PORTAL ADMINISTRATION</p>
+                <h1>Operations, with care.</h1>
+                <p>Manage account access and appointment status without opening clinical notes.</p>
+            </div>
+        </section>
+        <section class="form-panel">
+            <div class="auth-card">
+                <h2>Admin sign in</h2>
+                <form id="adminLoginForm">
+                    <div class="field">
+                        <label for="adminId">Administrator</label>
+                        <input id="adminId" value="MSAITEJA" autocomplete="username" readonly>
+                    </div>
+                    <div class="field">
+                        <label for="adminPassword">Password</label>
+                        <input id="adminPassword" type="password" autocomplete="current-password" required>
+                    </div>
+                    <button class="primary-button" type="submit">Sign in securely</button>
+                    <p class="status" id="adminLoginStatus" role="status" aria-live="polite"></p>
+                </form>
+                <p class="admin-setup-link" id="adminSetupPrompt" hidden>
+                    No administrator is set up yet. <a href="admin-setup.html">Create the first admin account</a>
+                </p>
+                <p class="switch-copy"><a href="loginround2.html">Back to portal sign in</a></p>
+            </div>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById('adminLoginForm');
+        const status = document.getElementById('adminLoginStatus');
+        const setupPrompt = document.getElementById('adminSetupPrompt');
+
+        fetch(`${API.baseUrl}/admin/status`)
+            .then(async response => {
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'Could not check admin setup.');
+                setupPrompt.hidden = !result.setup_required;
+            })
+            .catch(() => {
+                status.textContent = 'Cannot connect to the Python backend.';
+            });
+
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            status.textContent = 'Checking administrator credentials...';
+            status.classList.remove('success');
+            try {
+                const response = await fetch(`${API.baseUrl}/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        role: 'admin',
+                        identifier: 'MSAITEJA',
+                        password: document.getElementById('adminPassword').value
+                    })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'Administrator sign in failed.');
+                sessionStorage.setItem('saiAdminToken', result.access_token);
+                status.textContent = 'Signed in. Opening the admin dashboard...';
+                status.classList.add('success');
+                window.setTimeout(() => { window.location.href = 'admin-dashboard.html'; }, 250);
+            } catch (error) {
+                status.textContent = error.message || 'Cannot connect to the Python backend.';
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html class="page-login page-admin-setup" lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#070e19">
+    <title>Sai Healthcare | Initial Admin Setup</title>
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="styles.css">
+    <script src="api.js"></script>
+</head>
+<body>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark mode">
+        <span class="theme-toggle-label">Dark mode</span>
+    </button>
+    <main class="auth-shell">
+        <section class="welcome-panel" aria-label="Sai Healthcare administration">
+            <div class="brand"><span class="brand-mark" aria-hidden="true">+</span> <span class="brand-text">Sai Healthcare</span></div>
+            <div class="welcome-copy">
+                <p class="eyebrow">ONE-TIME LOCAL SETUP</p>
+                <h1>Secure the administrator account.</h1>
+                <p>Create the first admin password on this device. The password is stored as a hash and is never shown again.</p>
+            </div>
+        </section>
+        <section class="form-panel">
+            <div class="auth-card">
+                <h2>Set up M SAITEJA</h2>
+                <p class="admin-setup-note">This administrator can manage account status and appointments, but cannot access clinical notes.</p>
+                <form id="adminSetupForm">
+                    <div class="field">
+                        <label for="adminPassword">Create password</label>
+                        <input id="adminPassword" type="password" minlength="8" autocomplete="new-password" required>
+                    </div>
+                    <div class="field">
+                        <label for="passwordConfirmation">Confirm password</label>
+                        <input id="passwordConfirmation" type="password" minlength="8" autocomplete="new-password" required>
+                    </div>
+                    <button class="primary-button" type="submit">Create admin account</button>
+                    <p class="status" id="adminSetupStatus" role="status" aria-live="polite"></p>
+                </form>
+                <p class="admin-setup-complete" id="adminSetupComplete" hidden>
+                    Admin setup is already complete. <a href="admin-login.html">Go to admin sign in</a>
+                </p>
+                <p class="switch-copy"><a href="admin-login.html">Back to admin sign in</a></p>
+            </div>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById('adminSetupForm');
+        const status = document.getElementById('adminSetupStatus');
+        const complete = document.getElementById('adminSetupComplete');
+
+        fetch(`${API.baseUrl}/admin/status`)
+            .then(async response => {
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'Could not check admin setup.');
+                if (!result.setup_required) {
+                    form.hidden = true;
+                    complete.hidden = false;
+                }
+            })
+            .catch(error => {
+                form.hidden = true;
+                status.textContent = error.message || 'Cannot connect to the Python backend.';
+            });
+
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const password = document.getElementById('adminPassword').value;
+            const confirmation = document.getElementById('passwordConfirmation').value;
+            if (password !== confirmation) {
+                status.textContent = 'Passwords do not match.';
+                return;
+            }
+            status.textContent = 'Creating the administrator account...';
+            try {
+                const response = await fetch(`${API.baseUrl}/admin/setup`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password, password_confirmation: confirmation })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'Admin setup failed.');
+                form.hidden = true;
+                complete.hidden = false;
+                status.textContent = result.message;
+                status.classList.add('success');
+            } catch (error) {
+                status.textContent = error.message || 'Cannot connect to the Python backend.';
+                status.classList.remove('success');
+            }
+        });
+    </script>
+</body>
+</html>
